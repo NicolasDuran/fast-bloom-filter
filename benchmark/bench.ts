@@ -7,12 +7,10 @@ import { formatRateFromMops, makeMarkdownComparative } from "./markdown";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const now = () => performance.now();
-const median = (arr: number[]) =>
-	arr.slice().sort((a, b) => a - b)[Math.floor(arr.length / 2)];
-
-declare global {
-	// eslint-disable-next-line no-var
-	var gc: (() => void) | undefined;
+function median(values: number[]) {
+	const sorted = values.slice().sort((a, b) => a - b);
+	const mid = Math.floor(sorted.length / 2);
+	return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
 function forceGC(label?: string) {
@@ -66,20 +64,13 @@ function genBuffers(n: number, sizeBytes: number, seed = 2025): Buffer[] {
 	return out;
 }
 
-async function timeMedian(
-	runs: number,
-	fn: () => void | Promise<void>,
-): Promise<number> {
-	const times: number[] = [];
-	for (let i = 0; i < runs; i++) {
-		forceGC(`pre-run ${i + 1}/${runs}`);
-		const t0 = now();
-		await fn();
-		const t1 = now();
-		forceGC(`post-run ${i + 1}/${runs}`);
-		times.push(t1 - t0);
-	}
-	return median(times);
+function measure(fn: () => void): number {
+	forceGC("before measurement");
+	const start = now();
+	fn();
+	const elapsed = now() - start;
+	forceGC("after measurement");
+	return elapsed;
 }
 
 // ---------- scenarios ----------
@@ -121,6 +112,9 @@ const SCENARIOS: Scenario[] = [
 	},
 ];
 const RUNS = Number(process.env.BENCH_RUNS ?? 3);
+if (!Number.isSafeInteger(RUNS) || RUNS < 1) {
+	throw new Error("BENCH_RUNS must be a positive integer");
+}
 
 type Dataset = {
 	presentStr: string[];
@@ -155,8 +149,7 @@ function makeOps(inst: AdapterInstance) {
 				inst.addString(v);
 			} else {
 				if (inst.addBuffer) inst.addBuffer(v);
-				else if (inst.addString) inst.addString(v.toString("base64"));
-				else throw new Error("Adapter missing both addBuffer/addString");
+				else throw new Error("Adapter missing addBuffer");
 			}
 		},
 		hasAny: (v: string | Buffer) => {
@@ -165,8 +158,7 @@ function makeOps(inst: AdapterInstance) {
 				return inst.hasString(v);
 			} else {
 				if (inst.hasBuffer) return inst.hasBuffer(v);
-				if (inst.hasString) return inst.hasString(v.toString("base64"));
-				throw new Error("Adapter missing both hasBuffer/hasString");
+				throw new Error("Adapter missing hasBuffer");
 			}
 		},
 	};
@@ -185,86 +177,74 @@ function assertScenarioCompatibility(
 	}
 }
 
-async function benchAdapterScenario(
+export async function benchAdapterScenario(
 	adapter: Adapter,
 	sc: Scenario,
 	dataset: Dataset,
+	runs = RUNS,
 ): Promise<Row> {
 	const { N, bits, k, dataKind } = sc;
 	const { presentStr, absentStr, presentBuf, absentBuf } = dataset;
 
-	// Decide which representation to pass to this adapter
-	const useBuffer = dataKind !== "strings" && adapter.supportsBuffer;
-
-	// Warmup (to get JIT going)
-	const warm = await adapter.create({ bits, k, N });
-	assertScenarioCompatibility(adapter, warm, bits, k);
-	const W = Math.min(5000, N);
-	const { addAny: warmAdd, hasAny: warmHas } = makeOps(warm);
-	for (let i = 0; i < W; i++)
-		warmAdd(useBuffer ? presentBuf[i] : presentStr[i]);
-	for (let i = 0; i < W; i++)
-		warmHas(useBuffer ? presentBuf[i] : presentStr[i]);
-	warm.dispose?.();
-
-	// Fresh instance for timed work
-	const f = await adapter.create({ bits, k, N });
-	assertScenarioCompatibility(adapter, f, bits, k);
-	const { addAny: addOp, hasAny: hasOp } = makeOps(f);
-
-	const add_ms = await timeMedian(RUNS, () => {
-		if (useBuffer) {
-			for (let i = 0; i < N; i++) addOp(presentBuf[i]);
-		} else {
-			for (let i = 0; i < N; i++) addOp(presentStr[i]);
-		}
-	});
-	const add_mops = +(N / add_ms / 1000);
-
-	const has_hit_ms = await timeMedian(RUNS, () => {
-		let acc = 0;
-		if (useBuffer) {
-			for (let i = 0; i < N; i++) acc += hasOp(presentBuf[i]) ? 1 : 0;
-		} else {
-			for (let i = 0; i < N; i++) acc += hasOp(presentStr[i]) ? 1 : 0;
-		}
-		if (acc === 0) console.error("sanity: zero hits?");
-	});
-	const has_hit_mops = +(N / has_hit_ms / 1000);
-
+	const present = dataKind === "strings" ? presentStr : presentBuf;
+	const absent = dataKind === "strings" ? absentStr : absentBuf;
+	const adds: number[] = [];
+	const hits: number[] = [];
+	const misses: number[] = [];
 	let lastFP = 0;
-	const has_miss_ms = await timeMedian(RUNS, () => {
-		let fp = 0;
-		if (useBuffer) {
-			for (let i = 0; i < N; i++) if (hasOp(absentBuf[i])) fp++;
-		} else {
-			for (let i = 0; i < N; i++) if (hasOp(absentStr[i])) fp++;
+
+	// Each timed insertion starts with an empty filter. Run zero warms the JIT.
+	for (let run = 0; run <= runs; run++) {
+		const f = await adapter.create({ bits, k, N });
+		try {
+			assertScenarioCompatibility(adapter, f, bits, k);
+			const { addAny, hasAny } = makeOps(f);
+			if (run === 0) {
+				const limit = Math.min(5000, N);
+				for (let i = 0; i < limit; i++) addAny(present[i]);
+				for (let i = 0; i < limit; i++) hasAny(present[i]);
+				continue;
+			}
+			adds.push(
+				measure(() => {
+					for (let i = 0; i < N; i++) addAny(present[i]);
+				}),
+			);
+			let found = 0;
+			hits.push(
+				measure(() => {
+					for (let i = 0; i < N; i++) if (hasAny(present[i])) found++;
+				}),
+			);
+			if (found !== N) throw new Error(`Expected ${N} hits, got ${found}`);
+			lastFP = 0;
+			misses.push(
+				measure(() => {
+					for (let i = 0; i < N; i++) if (hasAny(absent[i])) lastFP++;
+				}),
+			);
+		} finally {
+			f.dispose?.();
 		}
-		lastFP = fp;
-	});
-	const has_miss_mops = +(N / has_miss_ms / 1000);
-	const fp_rate = lastFP / N;
-	const actualBits = f.bits();
-	const actualK = f.k();
-	f.dispose?.();
-
-	forceGC("final");
-
+	}
+	const add_ms = median(adds);
+	const has_hit_ms = median(hits);
+	const has_miss_ms = median(misses);
 	return {
 		lib: adapter.name,
 		scenario: sc.name,
 		dataKind,
 		N,
-		bits: actualBits,
-		k: actualK,
-		add_ms: +add_ms,
-		add_mops,
-		has_hit_ms: +has_hit_ms,
-		has_hit_mops,
-		has_miss_ms: +has_miss_ms,
-		has_miss_mops,
+		bits,
+		k,
+		add_ms,
+		add_mops: N / add_ms / 1000,
+		has_hit_ms,
+		has_hit_mops: N / has_hit_ms / 1000,
+		has_miss_ms,
+		has_miss_mops: N / has_miss_ms / 1000,
 		fp: lastFP,
-		fp_rate,
+		fp_rate: lastFP / N,
 	};
 }
 
@@ -360,7 +340,9 @@ function prepareDataset(sc: Scenario): Dataset {
 	};
 }
 
-main().catch((e) => {
-	console.error(e);
-	process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+	main().catch((e) => {
+		console.error(e);
+		process.exitCode = 1;
+	});
+}
