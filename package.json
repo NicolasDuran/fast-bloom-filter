@@ -1,7 +1,7 @@
 {
 	"name": "fast-bloom-filter",
 	"version": "3.0.0",
-	"description": "Fastest Bloom Filter on NPM. Powered by WASM, written in TypeScript & C.",
+	"description": "WebAssembly Bloom filter for Node.js, written in TypeScript and C.",
 	"type": "module",
 	"license": "ISC",
 	"author": "Nicolas Duran <nicolas@duran.lol>",
@@ -33,24 +33,39 @@
 	"types": "./dist/index.d.ts",
 	"exports": {
 		".": {
-			"types": "./dist/index.d.ts",
-			"import": "./dist/index.js",
-			"require": "./dist/index.cjs"
+			"import": {
+				"types": "./dist/index.d.ts",
+				"default": "./dist/index.js"
+			},
+			"require": {
+				"types": "./dist/index.d.cts",
+				"default": "./dist/index.cjs"
+			}
 		},
 		"./wasm/*": "./dist/wasm/*"
 	},
 	"sideEffects": false,
 	"files": [
-		"dist/**"
+		"dist/**",
+		"native/filter.cc",
+		"native/utf8.h",
+		"native/binding.gyp",
+		"src/wasm/probes.h",
+		"src/wasm/xxhash.h",
+		"THIRD_PARTY_NOTICES.md"
 	],
 	"scripts": {
 		"clean": "rm -rf dist",
-		"build:wasm": "emcc -O3 --no-entry -msimd128 -flto -s \"EXPORTED_FUNCTIONS=['_malloc','_free']\" -o ./src/wasm/bloomfilter.wasm ./src/wasm/xxhash.c ./src/wasm/bloomfilter.c",
-		"build:wasm:copy": "mkdir -p dist/wasm && cp ./src/wasm/bloomfilter.wasm ./dist/wasm/bloomfilter.wasm",
+		"build:wasm": "npm run build:wasm:core && npm run build:wasm:ascii",
+		"build:wasm:core": "zig build-exe -j1 -target wasm32-wasi -O ReleaseFast -mcpu=baseline+simd128 -fno-entry -mexec-model=reactor --stack 16384 --export=__heap_base --export=malloc --export=free --export=bloom_add --export=bloom_has --export=bloom_add8 --export=bloom_has8 --export=bloom_many --export=bloom_hash --export=bloom_add_hash --export=bloom_has_hash -fstrip -lc src/wasm/core.c -femit-bin=src/wasm/core.wasm",
+		"build:wasm:ascii": "zig build-exe -j1 -target wasm32-freestanding -O ReleaseFast -mcpu=baseline+reference_types -fno-entry --stack 0 --import-memory --initial-memory=65536 -fstrip src/wasm/ascii.c -femit-bin=src/wasm/ascii.wasm",
+		"build:wasm:copy": "mkdir -p dist/wasm && cp ./src/wasm/*.wasm ./dist/wasm/",
 		"build:ts": "tsup",
+		"build:native": "node-gyp rebuild --directory native --jobs 1",
 		"build": "npm run build:ts && npm run build:wasm:copy",
 		"build:full": "npm run build:wasm && npm run build",
-		"test": "tsx --test tests/*.test.ts",
+		"test": "tsx --test --test-concurrency=1 tests/*.test.ts",
+		"bench:smoke": "node --max-old-space-size=96 --v8-pool-size=1 --single-threaded-gc --wasm-num-compilation-tasks=1 --wasm-max-mem-pages=300 --expose-gc benchmark/smoke.mjs",
 		"lint": "biome check --write",
 		"lint:check": "biome check",
 		"prepublishOnly": "npm run clean && npm run build && npm run lint:check"
@@ -72,5 +87,8 @@
 			"rollup": "4.60.4",
 			"sucrase": "3.35.1"
 		}
+	},
+	"optionalDependencies": {
+		"xxhash-addon": "2.2.0"
 	}
 }

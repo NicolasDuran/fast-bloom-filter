@@ -21,4 +21,11 @@ jobs:
       - run: pnpm lint:check
       - run: pnpm test
       - run: pnpm build
+      - run: node --test tests/package.test.mjs
+      - run: node --no-addons --test tests/package.test.mjs
+      - if: matrix.node-version == 24
+        run: |
+          npm run build:native
+          pnpm test
+          node --test tests/check-native.mjs tests/package.test.mjs
       - run: npm pack --dry-run

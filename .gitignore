@@ -1,4 +1,5 @@
 dist/
+native/build/
 node_modules/
 tests/_local/
 test_npm/
