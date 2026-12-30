@@ -10,7 +10,11 @@ import FastBloomFilter from "../src/bloomfilter.js";
  * @param {number} hashCount Number of hash functions.
  * @returns {number} Cumulative false positives (rounded).
  */
-function cumulativeInsertionFalsePositives(elements, size, hashCount) {
+function cumulativeInsertionFalsePositives(
+	elements: number,
+	size: number,
+	hashCount: number,
+) {
 	let totalFP = 0;
 	for (let i = 1; i <= elements; i += 1000) {
 		const p = (1 - Math.exp((-hashCount * i) / size)) ** hashCount;
@@ -32,7 +36,7 @@ function makeRng(seed = 0xdeadbeef >>> 0) {
 	};
 }
 
-function generateDeterministicString(length, rng) {
+function generateDeterministicString(length: number, rng: () => number) {
 	const chars =
 		"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 	let result = "";
@@ -42,9 +46,9 @@ function generateDeterministicString(length, rng) {
 	return result;
 }
 
-function generateManyStrings(count, length, seed = 1234) {
+function generateManyStrings(count: number, length: number, seed = 1234) {
 	const rng = makeRng(seed);
-	const result = new Array(count);
+	const result = new Array<string>(count);
 	for (let i = 0; i < count; i++) {
 		result[i] = generateDeterministicString(length, rng);
 	}
@@ -56,7 +60,12 @@ const deterministicStrings = generateManyStrings(1_000_000, 8);
 const accuracyBound = 0.05; // ±5%
 
 /** @param {number} actual @param {number} expected @param {number} bound */
-function assertWithinRelativeBound(actual, expected, bound, label) {
+function assertWithinRelativeBound(
+	actual: number,
+	expected: number,
+	bound: number,
+	label: string,
+) {
 	const min = expected * (1 - bound);
 	const max = expected * (1 + bound);
 	assert.ok(

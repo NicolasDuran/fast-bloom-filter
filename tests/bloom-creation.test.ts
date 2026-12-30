@@ -89,3 +89,22 @@ describe("Bloom Filter createOptimal", () => {
 		);
 	});
 });
+
+test("allows a bitset larger than the old fixed WASM heap", async () => {
+	const bits = 17 * 1024 * 1024 * 8;
+	const filter = await FastBloomFilter.create(bits, 7);
+	assert.equal(filter.bitCount, bits);
+	assert.equal(filter.hasString("large filter"), false);
+	filter.addString("large filter");
+	assert.equal(filter.hasString("large filter"), true);
+	filter.dispose();
+});
+
+test("uses one-hash sizing for high false-positive targets", async () => {
+	const n = 10000;
+	const p = 0.9;
+	const filter = await FastBloomFilter.createOptimal(n, p);
+	assert.equal(filter.hashCount, 1);
+	assert.ok(1 - Math.exp(-n / filter.bitCount) <= p);
+	filter.dispose();
+});
