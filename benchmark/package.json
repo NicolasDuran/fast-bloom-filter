@@ -5,6 +5,7 @@
 	"license": "ISC",
 	"type": "module",
 	"scripts": {
+		"test": "node --expose-gc --import tsx --test bench.test.ts",
 		"bench": "node --expose-gc --import tsx bench.ts"
 	},
 	"dependencies": {
