@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 3.1.0 - 2027-01-02
 
 ### Compatibility
 
 - The existing Node.js 22+ API, FBF2 snapshot format and standalone `wasm/bloomfilter.wasm` entry remain available.
 - Byte keys and imported snapshots must be `Uint8Array` or Node.js `Buffer` views. Other array-like objects that previously underwent implicit conversion now throw. Import also rejects a bit count that is not a multiple of 32. Snapshots exported by 3.0.0 already meet this requirement.
+- Applications that bundle the library and copy its WASM files must now copy `core.wasm` and `ascii.wasm` from `dist/wasm/`. Copying only `bloomfilter.wasm` is no longer enough.
 - `createOptimal` can allocate more bits when the requested false-positive rate calls for a single hash. Use `create(bitCount, hashCount)` for a fixed layout.
 - Rebuilding the internal WASM modules from C now uses Zig 0.14.1. Normal builds use the checked-in modules.
 

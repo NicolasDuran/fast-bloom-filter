@@ -1,6 +1,6 @@
 {
 	"name": "fast-bloom-filter",
-	"version": "3.0.0",
+	"version": "3.1.0",
 	"description": "WebAssembly Bloom filter for Node.js, written in TypeScript and C.",
 	"type": "module",
 	"license": "ISC",
