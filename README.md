@@ -136,9 +136,21 @@ second.dispose();
 
 ## 📊 Benchmarks
 
-After building, run `pnpm bench:smoke --individual` to measure one key per call. Run `pnpm bench:smoke` to include batches and prepared keys. See the [benchmark instructions](benchmark/README.md) for the workload and how to compare two builds.
+[Complete benchmark results](https://github.com/NicolasDuran/fast-bloom-filter/blob/main/benchmark/report.md)
 
-The [May 2026 report](benchmark/report.md) predates the WASM rebuild and fixes to the comparison harness. Its insertion runs reused populated filters and the `bloom-filter` adapter received incorrectly encoded strings. Treat it as historical data.
+Medians of 5 runs on Node.js 24.16 and an Apple M5 Pro, using a regular install without the locally built C++ addon. Each run inserts into a fresh filter. Compare the libraries with each other rather than reading the throughput as absolute, because it varies with machine load.
+
+### 100,000 strings, 2,097,152 bits (256 KiB), 10 hashes
+
+| Adapter | Add Throughput | Has-hit Throughput | Has-miss Throughput | FP Rate |
+|:--|--:|--:|--:|--:|
+| FastBloomFilter | **19.26 Mops** <br><sub>100.0% of best</sub> | **20.75 Mops** <br><sub>100.0% of best</sub> | **19.99 Mops** <br><sub>100.0% of best</sub> | 0.00500% <br><sub>80.0% of best</sub> |
+| bloomfilter | 11.05 Mops <br><sub>57.4% of best</sub> | 11.36 Mops <br><sub>54.7% of best</sub> | 10.77 Mops <br><sub>53.9% of best</sub> | 0.00600% <br><sub>66.7% of best</sub> |
+| @ably/bloomit | 1.598 Mops <br><sub>8.3% of best</sub> | 1.638 Mops <br><sub>7.9% of best</sub> | 2.529 Mops <br><sub>12.7% of best</sub> | 0.00700% <br><sub>57.1% of best</sub> |
+| bloom-filter | 1.431 Mops <br><sub>7.4% of best</sub> | 1.353 Mops <br><sub>6.5% of best</sub> | 5.252 Mops <br><sub>26.3% of best</sub> | 0.0120% <br><sub>33.3% of best</sub> |
+| bloom-filters | 166.6 Kops <br><sub>0.9% of best</sub> | 172.6 Kops <br><sub>0.8% of best</sub> | 162.3 Kops <br><sub>0.8% of best</sub> | **0.00400%** <br><sub>100.0% of best</sub> |
+
+To measure one key per call, build and run `pnpm bench:smoke --individual`. Run `pnpm bench:smoke` to include batches and prepared keys. See the [benchmark instructions](benchmark/README.md) for the workload and how to compare two builds.
 
 ## 🧪 Development
 
