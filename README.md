@@ -164,7 +164,7 @@ pnpm build
 
 For C changes, put Zig 0.14.1 on your PATH. Its bundled Clang and WASI libraries build the core module with one compile job. Rebuild and include both `src/wasm/core.wasm` and `src/wasm/ascii.wasm` with the source changes. Changes to `src/wasm/probes.h` also require rebuilding the optional native addon if installed. The small ASCII encoder shares the filter’s memory. Runtimes without JS string builtins use Node’s UTF-8 writer.
 
-The exported `fast-bloom-filter/wasm/bloomfilter.wasm` file retains the standalone Emscripten binary shipped in 3.0.0. Its source and binary are kept for compatibility with direct WASM consumers. The Node.js wrapper uses `core.wasm` and `ascii.wasm`.
+The exported `fast-bloom-filter/wasm/bloomfilter.wasm` file retains the standalone Emscripten binary shipped in 3.0.0. Its source and binary are kept for compatibility with direct WASM consumers. The Node.js wrapper uses `core.wasm` and `ascii.wasm`. If you bundle the library, copy both files from `dist/wasm/` into a `wasm/` directory next to your bundle.
 
 ```bash
 pnpm build:full
